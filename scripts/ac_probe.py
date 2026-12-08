@@ -24,12 +24,13 @@ from app.domain import Quote, Requester, TierConfig, resolve_approval_route  # n
 from tests.conftest import upgrade_database  # noqa: E402
 
 
-def route(bps: int, *, below_floor: bool = False, requester: str = "u-rep-01", lead: str = "u-rep-01"):
+def route(bps: int, *, below_floor: bool = False, requester: str = "u-rep-01", lead: str = "u-rep-01", iam=None):
+    iam = iam or build_demo_iam()
     return resolve_approval_route(
         Quote(concession_bps=bps, below_floor=below_floor),
         Requester(user_id=requester, role=build_demo_iam().get_user(requester).role),
         TierConfig(),
-        build_demo_iam(),
+        iam,
         lead_owner_id=lead,
         site_id=SITE_A,
     )
@@ -55,6 +56,14 @@ def main() -> int:
     print("== AC3 主管为自己名下线索提交 ==")
     r = route(800, requester="u-sup-01", lead="u-sup-01")
     print(f"AC3 requester=u-sup-01 lead_owner=u-sup-01 -> tier={r.tier} effective={r.effective_tier} chain={[i.user_id for i in r.approver_chain]} reasons={list(r.route_reasons)}")
+
+    print("== 审批人请假：有代理 / 无代理 / 代理也请假 ==")
+    r = route(800, iam=build_demo_iam().with_leave("u-sup-01", "u-rep-02"))
+    print(f"LEAVE 主管请假+代理 u-rep-02 -> chain={[i.user_id for i in r.approver_chain]} reasons={list(r.route_reasons)}")
+    r = route(800, iam=build_demo_iam().with_leave("u-sup-01"))
+    print(f"LEAVE 主管请假无代理 -> chain={[i.user_id for i in r.approver_chain]} effective={r.effective_tier} reasons={list(r.route_reasons)}")
+    r = route(800, iam=build_demo_iam().with_leave("u-sup-01", "u-rep-02").with_leave("u-rep-02"))
+    print(f"LEAVE 主管与代理均请假 -> chain={[i.user_id for i in r.approver_chain]} effective={r.effective_tier} reasons={list(r.route_reasons)}")
 
     print("== 身份来自会话 token（不再信任身份头） ==")
     workdir = Path(tempfile.mkdtemp())

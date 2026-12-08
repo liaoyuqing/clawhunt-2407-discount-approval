@@ -15,7 +15,7 @@ from .errors import (
     QuoteConcessionInvalid,
     TierConfigInvalid,
 )
-from .iam import IamPort
+from .iam import IamPort, IamUser
 
 ROLE_REP = "rep"
 ROLE_SUPERVISOR = "supervisor"
@@ -214,6 +214,50 @@ def _escalate(pending: list[str], index: int, level: str, reasons: list[str]) ->
     reasons.append(f"上升一级至{ROLE_LABELS[upper]}")
 
 
+def resolve_approver(
+    user: IamUser,
+    level: str,
+    requester: Requester,
+    iam: IamPort,
+) -> tuple[Approver | None, str | None]:
+    """解析某一级的实际审批人：先看请假代理，再看真实角色。
+
+    返回 (审批人, 原因)。审批人返回 None 表示该级不可用、需要上升一级，原因写明
+    是「无代理人」「代理人也请假」还是「代理人是提交人」；正常在岗返回 (审批人, None)。
+    """
+    label = ROLE_LABELS[level]
+    if user.on_leave:
+        proxy = iam.get_user(user.proxy_user_id) if user.proxy_user_id else None
+        if proxy is None:
+            return None, f"{label}（{user.display_name}）请假，无代理人，上升一级"
+        if proxy.on_leave:
+            return None, f"{label}（{user.display_name}）请假，代理人也请假，上升一级"
+        if proxy.user_id == requester.user_id:
+            return None, f"{label}（{user.display_name}）请假，代理人是提交人，上升一级"
+        return (
+            Approver(
+                user_id=proxy.user_id,
+                role=level,
+                role_label=label,
+                display_name=proxy.display_name,
+                acting_for=user.user_id,
+            ),
+            f"{label}（{user.display_name}）请假，由代理人（{proxy.display_name}）代审",
+        )
+    # 在岗：正常情况下审批人身份就是该层级；若身份模块里此人角色更高（例如线索
+    # 负责人本人就是主管，其直属主管是 site_manager），按真实角色上报。
+    actual_role = user.role if user.role in APPROVAL_LEVELS else level
+    return (
+        Approver(
+            user_id=user.user_id,
+            role=actual_role,
+            role_label=ROLE_LABELS[actual_role],
+            display_name=user.display_name,
+        ),
+        None,
+    )
+
+
 def _build_chain(
     tier: str,
     requester: Requester,
@@ -246,42 +290,23 @@ def _build_chain(
             _escalate(pending, index, level, reasons)
             index += 1
             continue
-        if user.on_leave:
-            delegate = iam.get_user(user.delegate_id) if user.delegate_id else None
-            if delegate is not None and delegate.user_id != requester.user_id:
-                chain.append(
-                    Approver(
-                        user_id=delegate.user_id,
-                        role=level,
-                        role_label=label,
-                        display_name=delegate.display_name,
-                        acting_for=user.user_id,
-                    )
-                )
-                reasons.append(
-                    f"{label}（{user.display_name}）请假，由代理人{delegate.display_name}审批"
-                )
-                index += 1
-                continue
-            reasons.append(f"{label}（{user.display_name}）请假且无可用代理人，跳过该级")
+        approver, leave_reason = resolve_approver(user, level, requester, iam)
+        if approver is None:
+            reasons.append(leave_reason or f"{label}无可用审批人，上升一级")
             _escalate(pending, index, level, reasons)
             index += 1
             continue
-        # 正常情况下审批人身份就是该层级；若身份模块里此人角色更高（例如线索负责人
-        # 本人就是主管，其直属主管是 site_manager），按真实角色上报，避免链路末级
-        # 角色与实际审批人不符。
-        actual_role = user.role if user.role in APPROVAL_LEVELS else level
-        chain.append(
-            Approver(
-                user_id=user.user_id,
-                role=actual_role,
-                role_label=ROLE_LABELS[actual_role],
-                display_name=user.display_name,
+        chain.append(approver)
+        if leave_reason is not None:
+            reasons.append(
+                f"第{len(chain)}级审批人（代理）：{approver.role_label}"
+                f"（{approver.display_name}，代{label}）"
             )
-        )
-        reasons.append(
-            f"第{len(chain)}级审批人：{ROLE_LABELS[actual_role]}（{user.display_name}）"
-        )
+            reasons.append(leave_reason)
+        else:
+            reasons.append(
+                f"第{len(chain)}级审批人：{approver.role_label}（{approver.display_name}）"
+            )
         index += 1
 
     # 同一人不应在审批链上出现两次（例如主管同时被配成会所负责人）。

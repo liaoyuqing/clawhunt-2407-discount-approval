@@ -1,14 +1,12 @@
-# 命令: python scripts/pg16_run.py   (临时库 -> alembic upgrade head -> pytest -> drop)
-# 连接串来自 PG16_ADMIN_URL 环境变量，日志中不记录主机、库名与口令
-
+# python scripts/pg16_run.py   (PG16_ADMIN_URL from env; temp db created and dropped)
 admin target: (endpoint and credentials loaded from PG16_ADMIN_URL)
 server: PostgreSQL 16.16
-created database: ch2407_6ebc6bb9
+created database: ch2407_ccee46a8
 $ alembic upgrade head
 EXIT = 0
 $ pytest
-...........................................................              [100%]
-59 passed in 7.99s
+..............................................................           [100%]
+62 passed in 6.08s
 EXIT = 0
-dropped database: ch2407_6ebc6bb9
+dropped database: ch2407_ccee46a8
 EXIT=0

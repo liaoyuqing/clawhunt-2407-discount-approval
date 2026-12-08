@@ -22,7 +22,7 @@ def resolve(iam, *, bps: int = 800, requester=("u-rep-01", "rep"), lead_owner_id
     )
 
 
-def test_supervisor_on_leave_uses_delegate():
+def test_supervisor_on_leave_uses_proxy():
     route = resolve(build_demo_iam().with_leave("u-sup-01", "u-rep-02"))
     assert [item.user_id for item in route.approver_chain] == ["u-rep-02"]
     assert route.approver_chain[0].role == "supervisor"
@@ -30,20 +30,20 @@ def test_supervisor_on_leave_uses_delegate():
     assert any("代理人" in reason for reason in route.route_reasons)
 
 
-def test_supervisor_on_leave_without_delegate_escalates():
+def test_supervisor_on_leave_without_proxy_escalates():
     route = resolve(build_demo_iam().with_leave("u-sup-01"))
     assert [item.user_id for item in route.approver_chain] == ["u-sm-01"]
     assert route.effective_tier == "site_manager"
-    assert any("无可用代理人" in reason for reason in route.route_reasons)
+    assert any("无代理人" in reason for reason in route.route_reasons)
 
 
-def test_delegate_equal_to_requester_falls_back_to_escalation():
+def test_proxy_equal_to_requester_falls_back_to_escalation():
     """代理人恰好是提交人时不能自审，按无代理处理并上升一级。"""
     route = resolve(build_demo_iam().with_leave("u-sup-01", "u-rep-01"))
     assert [item.user_id for item in route.approver_chain] == ["u-sm-01"]
 
 
-def test_site_manager_on_leave_without_delegate_drops_that_level():
+def test_site_manager_on_leave_without_proxy_drops_that_level():
     route = resolve(build_demo_iam().with_leave("u-sm-01"), bps=1500)
     assert [item.user_id for item in route.approver_chain] == ["u-sup-01"]
     assert route.effective_tier == "supervisor"

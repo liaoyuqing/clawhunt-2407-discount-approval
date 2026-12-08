@@ -1,15 +1,17 @@
-# AC 实测证据（每条 AC 一行；实测值来自 python scripts/ac_probe.py 与 python -m pytest）
-# 采集时间：2026-12-08；Python 3.11.9 / pytest 8.4.2 / SQLite 临时库 + PostgreSQL 16.16 对照
-# 复现方式：python scripts/verify_all.py（离线，一条命令重跑 pytest + AC 探针并打印关键文件 sha256）
+# AC 逐条实测值（证据行号均指 docs/checks/ac-probe.log）
 
-AC1 六个边界 bps 判定正确 | 实测: 500->tier=rep chain=[] auto=true；501->supervisor chain=[u-sup-01]；1000->supervisor chain=[u-sup-01]；1001->site_manager chain=[u-sup-01,u-sm-01]；1500->site_manager chain=[u-sup-01,u-sm-01]；1501->422 code=QUOTE_DISCOUNT_EXCEEDS_MAX | 用例: tests/test_ac1_boundaries.py::test_boundary_bps_tier_and_chain[500/501/1000/1001/1500] + test_boundary_1501_is_rejected_with_stable_code + test_http_boundary_1501_returns_422_with_code | 证据: docs/checks/ac-probe.log 第 7-12 行；docs/checks/pytest.log（54 passed, 5 skipped, EXIT=0）
-AC2 below_floor=true 且让利 3% 路由到会所负责人 | 实测: bps=300 below_floor=true -> tier=site_manager chain=[u-sup-01,u-sm-01] effective=site_manager；同参数 below_floor=false -> tier=rep auto=true chain=[] | 用例: tests/test_ac2_below_floor.py::test_below_floor_at_three_percent_routes_to_site_manager + test_same_three_percent_without_below_floor_stays_in_rep_tier + test_http_below_floor_three_percent + test_below_floor_overrides_supervisor_tier | 证据: docs/checks/ac-probe.log 第 14-15 行；docs/checks/pytest.log
-AC3 主管为自己名下线索提交时跳过主管级直达会所负责人 | 实测: requester=u-sup-01 lead_owner=u-sup-01 bps=800 -> tier=supervisor effective_tier=site_manager chain=[u-sm-01]，route_reasons 含「跳过该级」 | 用例: tests/test_ac3_supervisor_self_submit.py::test_supervisor_submitting_for_team_lead_skips_supervisor_level + test_supervisor_is_lead_owner_also_skips_supervisor_level + test_http_supervisor_self_submit | 证据: docs/checks/ac-probe.log 第 17 行；docs/checks/pytest.log
-AC4 rep_max_bps >= supervisor_max_bps 时 PUT 返回 422 | 实测: (1000,1000,1500)->HTTP 422 code=TIER_CONFIG_INVALID_BOUNDS；(1000,900,1500)->422；(600,500,1500)->422；(500,1500,1500)->422；(500,1500,1400)->422；合法 (600,1100,1600)->HTTP 200 version=1 source=table | 用例: tests/test_ac4_tier_config_api.py::test_put_rejects_broken_tier_order_with_422（五组参数） + test_put_422_keeps_previous_config_intact | 证据: docs/checks/ac-probe.log 第 23-26 行；docs/checks/pytest.log
+AC1 六个边界 bps：500→tier=rep、chain=[]、auto_approved=true；501/1000→tier=supervisor、chain=[u-sup-01]；1001/1500→tier=site_manager、chain=[u-sup-01, u-sm-01]；1501→DiscountExceedsMax code=QUOTE_DISCOUNT_EXCEEDS_MAX。证据：ac-probe.log 第 7-12 行；用例 tests/test_ac1_boundaries.py。
 
-# 安全与并发（预检补充项，均有真实用例）
-AUTH 身份只来自服务端签发的会话 token | 实测: 无 token -> 401 ACTOR_REQUIRED；伪造 token -> 401 ACTOR_UNKNOWN；持 u-rep-01 的 token 却在 X-Actor-Id 里声称 u-sm-01 -> 403 ACTOR_MISMATCH | 用例: tests/test_session_auth.py 四条（缺失/伪造/冒充/未知用户） | 证据: docs/checks/ac-probe.log 第 19-21 行
-CONC 配置并发用 expected_version 乐观锁 | 实测: 新建 expected_version=0 -> 200 version=1；expected_version=1 更新 -> 200 version=2；旧版本重放 expected_version=1 -> 409 TIER_CONFIG_STALE | 用例: tests/test_config_concurrency.py::test_second_put_with_same_version_is_409 + test_version_increments_on_each_successful_update | 证据: docs/checks/ac-probe.log 第 28-29 行
+AC2 below_floor=true 且让利 3%：bps=300、below_floor=true→tier=site_manager、chain=[u-sup-01, u-sm-01]；同参数 below_floor=false→tier=rep、chain=[]。证据：ac-probe.log 第 14-15 行；用例 tests/test_ac2_below_floor.py。
 
-# 附：跨库一致性 —— PostgreSQL 16.16 上同一套用例（含 5 条 PG16 对照用例）59 条全部通过，EXIT=0
-# 证据: docs/checks/pytest-pg16.log（server: PostgreSQL 16.16，59 passed，EXIT=0）
+AC3 主管为自己名下线索提交：requester=u-sup-01、lead_owner=u-sup-01、bps=800→tier=supervisor、effective_tier=site_manager、chain=[u-sm-01]。证据：ac-probe.log 第 17 行；用例 tests/test_ac3_supervisor_self_submit.py。
+
+AC4 配置越界 PUT：(1000,1000,1500)/(1000,900,1500)/(500,1500,1400) 均 HTTP 422 code=TIER_CONFIG_INVALID_BOUNDS；合法 (600,1100,1600)→HTTP 200 version=1 source=table。证据：ac-probe.log 第 27-30 行；用例 tests/test_ac4_tier_config_api.py。
+
+补充｜审批人请假代理（需求『请假用代理人，无代理人上升一级』）：主管请假+代理 u-rep-02→chain=[u-rep-02]（acting_for=u-sup-01，reason 含『请假，由代理人（顾问乙）代审』）；主管请假无代理→chain=[u-sm-01]（reason 含『无代理人，上升一级』）；主管与代理均请假→chain=[u-sm-01]（reason 含『代理人也请假，上升一级』，无死循环）。证据：ac-probe.log 第 19-21 行；用例 tests/test_leave_proxy.py 三条。
+
+补充｜身份来自服务端会话：无 token→401 ACTOR_REQUIRED；伪造 token→401 ACTOR_UNKNOWN；持顾问 token 冒名会所负责人→403 ACTOR_MISMATCH。证据：ac-probe.log 第 23-25 行；用例 tests/test_session_auth.py。
+
+补充｜配置并发：expected_version=1→200 version=2；旧版本重放→409 TIER_CONFIG_STALE。证据：ac-probe.log 第 32-33 行；用例 tests/test_config_concurrency.py。
+
+汇总：SQLite 全套 57 passed, 5 skipped, EXIT=0（docs/checks/pytest.log）；PostgreSQL 16.16 临时库 62 passed, EXIT=0（docs/checks/pytest-pg16.log）；一条命令复现见 docs/checks/verify_all.log。

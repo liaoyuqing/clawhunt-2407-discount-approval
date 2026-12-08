@@ -1,4 +1,4 @@
-﻿# 命令: python -m pytest（临时 SQLite 库，迁移由 fixture 执行；不访问网络）
-..................................................sssss....              [100%]
-54 passed, 5 skipped in 3.00s
+﻿# python -m pytest   (SQLite, EXIT 见末行)
+.....................................................sssss....           [100%]
+57 passed, 5 skipped in 4.14s
 EXIT=0

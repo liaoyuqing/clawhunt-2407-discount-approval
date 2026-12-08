@@ -67,6 +67,19 @@ curl -s "$BASE/api/sales/discount-tiers?site_id=site-hz-01" -H "X-Session-Token:
 - `X-Actor-Id` 不再作为身份来源，只在它与已认证会话身份不一致时返回 403 `ACTOR_MISMATCH`；
 - `app/demo_iam.py` 提供 6 个虚构账号（顾问/主管/会所负责人各 2 个）用于本地联调。
 
+## 审批人请假与代理
+
+审批人请假时按「有代理人用代理人，无代理人上升一级」处理，逻辑集中在 `app/domain.py` 的 `resolve_approver()`：
+
+| 情形 | 结果 | route_reasons 示例 |
+| --- | --- | --- |
+| 在岗 | 该审批人本人 | `第1级审批人：招商主管（主管甲）` |
+| 请假 + 已设代理人 | 代理人（`acting_for` 指向原审批人） | `招商主管（主管甲）请假，由代理人（顾问乙）代审` |
+| 请假 + 无代理人 | 上升一级 | `招商主管（主管甲）请假，无代理人，上升一级` |
+| 请假 + 代理人也请假 | 继续上升一级 | `招商主管（主管甲）请假，代理人也请假，上升一级` |
+
+请假与代理字段在 `app/iam.py` 的 `IamUser`（`on_leave`、`proxy_user_id`），接入真实 IAM 时由身份模块提供。用例见 `tests/test_leave_proxy.py`。
+
 ## 配置并发（乐观锁）
 
 `PUT /api/sales/discount-tiers` 接受可选字段 `expected_version`：
@@ -93,7 +106,7 @@ python scripts/verify_all.py   # 一条命令复现全部证据：pytest -> ac_p
 python scripts/pg16_run.py
 ```
 
-已归档的实测输出：`docs/checks/pytest.log`（54 passed, 5 skipped）、`docs/checks/pytest-pg16.log`（PostgreSQL 16.16，59 passed）、`docs/checks/ac-probe.log`、`docs/checks/verify_all.log`、`docs/checks/ac-evidence.log`。
+已归档的实测输出：`docs/checks/pytest.log`（57 passed, 5 skipped）、`docs/checks/pytest-pg16.log`（PostgreSQL 16.16，62 passed）、`docs/checks/ac-probe.log`、`docs/checks/verify_all.log`、`docs/checks/ac-evidence.log`。
 
 ## 目录结构
 

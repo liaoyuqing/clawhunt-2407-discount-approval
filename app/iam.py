@@ -18,7 +18,7 @@ class IamUser:
     role: str  # rep | supervisor | site_manager
     site_id: str
     on_leave: bool = False
-    delegate_id: str | None = None
+    proxy_user_id: str | None = None
 
 
 class IamPort(Protocol):
@@ -56,13 +56,13 @@ class MemoryIam:
     def site_manager_of(self, site_id: str) -> str | None:
         return self._site_managers.get(site_id)
 
-    def with_leave(self, user_id: str, delegate_id: str | None = None) -> "MemoryIam":
-        """生成一份「某审批人请假」的新快照，delegate_id 为其设置的代理人。"""
+    def with_leave(self, user_id: str, proxy_user_id: str | None = None) -> "MemoryIam":
+        """生成一份「某审批人请假」的新快照，proxy_user_id 为其设置的代理人。"""
         user = self._users.get(user_id)
         if user is None:
             raise KeyError(user_id)
         users = dict(self._users)
-        users[user_id] = replace(user, on_leave=True, delegate_id=delegate_id)
+        users[user_id] = replace(user, on_leave=True, proxy_user_id=proxy_user_id)
         return MemoryIam(users.values(), self._supervisors, self._site_managers)
 
     def without_supervisor(self, user_id: str) -> "MemoryIam":

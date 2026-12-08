@@ -1,4 +1,4 @@
-﻿# 命令: python scripts/ac_probe.py（逐条打印四条 AC 的实测值；离线，仅临时 SQLite）
+﻿# python scripts/ac_probe.py  (temp SQLite, 虚构演示身份, 无网络)
 INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
 INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
 INFO  [alembic.runtime.migration] Running upgrade  -> 0001_sdt, create table sales_discount_tiers with tier bounds
@@ -15,6 +15,10 @@ AC2 bps=300 below_floor=True -> tier=site_manager chain=['u-sup-01', 'u-sm-01'] 
 AC2 对照 bps=300 below_floor=False -> tier=rep auto=True chain=[]
 == AC3 主管为自己名下线索提交 ==
 AC3 requester=u-sup-01 lead_owner=u-sup-01 -> tier=supervisor effective=site_manager chain=['u-sm-01'] reasons=['让利 8.00%，超出顾问权限 5.00%', '未超出主管权限 10.00%', '第1级审批人：会所负责人（会所负责人甲）']
+== 审批人请假：有代理 / 无代理 / 代理也请假 ==
+LEAVE 主管请假+代理 u-rep-02 -> chain=['u-rep-02'] reasons=['让利 8.00%，超出顾问权限 5.00%', '未超出主管权限 10.00%', '第1级审批人（代理）：招商主管（顾问乙，代招商主管）', '招商主管（主管甲）请假，由代理人（顾问乙）代审']
+LEAVE 主管请假无代理 -> chain=['u-sm-01'] effective=site_manager reasons=['让利 8.00%，超出顾问权限 5.00%', '未超出主管权限 10.00%', '招商主管（主管甲）请假，无代理人，上升一级', '上升一级至会所负责人', '第1级审批人：会所负责人（会所负责人甲）']
+LEAVE 主管与代理均请假 -> chain=['u-sm-01'] effective=site_manager reasons=['让利 8.00%，超出顾问权限 5.00%', '未超出主管权限 10.00%', '招商主管（主管甲）请假，代理人也请假，上升一级', '上升一级至会所负责人', '第1级审批人：会所负责人（会所负责人甲）']
 == 身份来自会话 token（不再信任身份头） ==
 AUTH 无 token -> HTTP 401 code=ACTOR_REQUIRED
 AUTH 伪造 token -> HTTP 401 code=ACTOR_UNKNOWN

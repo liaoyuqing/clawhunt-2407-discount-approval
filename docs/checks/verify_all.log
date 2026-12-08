@@ -1,6 +1,6 @@
-﻿# 命令: python scripts/verify_all.py（pytest -> ac_probe -> 关键文件 sha256；离线可复现）
-..................................................sssss....              [100%]
-54 passed, 5 skipped in 3.08s
+﻿# python scripts/verify_all.py
+.....................................................sssss....           [100%]
+57 passed, 5 skipped in 3.33s
 INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
 INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
 INFO  [alembic.runtime.migration] Running upgrade  -> 0001_sdt, create table sales_discount_tiers with tier bounds
@@ -17,6 +17,10 @@ AC2 bps=300 below_floor=True -> tier=site_manager chain=['u-sup-01', 'u-sm-01'] 
 AC2 对照 bps=300 below_floor=False -> tier=rep auto=True chain=[]
 == AC3 主管为自己名下线索提交 ==
 AC3 requester=u-sup-01 lead_owner=u-sup-01 -> tier=supervisor effective=site_manager chain=['u-sm-01'] reasons=['让利 8.00%，超出顾问权限 5.00%', '未超出主管权限 10.00%', '第1级审批人：会所负责人（会所负责人甲）']
+== 审批人请假：有代理 / 无代理 / 代理也请假 ==
+LEAVE 主管请假+代理 u-rep-02 -> chain=['u-rep-02'] reasons=['让利 8.00%，超出顾问权限 5.00%', '未超出主管权限 10.00%', '第1级审批人（代理）：招商主管（顾问乙，代招商主管）', '招商主管（主管甲）请假，由代理人（顾问乙）代审']
+LEAVE 主管请假无代理 -> chain=['u-sm-01'] effective=site_manager reasons=['让利 8.00%，超出顾问权限 5.00%', '未超出主管权限 10.00%', '招商主管（主管甲）请假，无代理人，上升一级', '上升一级至会所负责人', '第1级审批人：会所负责人（会所负责人甲）']
+LEAVE 主管与代理均请假 -> chain=['u-sm-01'] effective=site_manager reasons=['让利 8.00%，超出顾问权限 5.00%', '未超出主管权限 10.00%', '招商主管（主管甲）请假，代理人也请假，上升一级', '上升一级至会所负责人', '第1级审批人：会所负责人（会所负责人甲）']
 == 身份来自会话 token（不再信任身份头） ==
 AUTH 无 token -> HTTP 401 code=ACTOR_REQUIRED
 AUTH 伪造 token -> HTTP 401 code=ACTOR_UNKNOWN
@@ -38,7 +42,7 @@ pytest EXIT = 0
 $ python scripts/ac_probe.py
 ac_probe EXIT = 0
 == 关键文件 sha256 ==
-sha256 8d89fdae37fc3626be3824b4c84a26b9c964b1cc674568f6d4b8baebd81600c6  app/domain.py
+sha256 ad25f0ed0bf4d3b999041ca389f048f61cd2c97a9fd5e3ed6534ddecb512c303  app/domain.py
 sha256 002c0413e4e74debda1f14374140cfd30ac3adc24ed690620e59474deea32bd6  app/session.py
 sha256 ec09dc83acde4208a812f4ea48a6313efd26457f2ab79613a967b4d461a2be37  app/service.py
 sha256 dc00f373fd40d1cba70a13e86da75944ca182f3e3095598dd9e7fb0639233504  app/api.py
