@@ -1,0 +1,11 @@
+[project]
+name = "clawhunt-2407-discount-approval"
+version = "1.0.0"
+description = "会员空间平台 · 折扣三档权限判定与审批路由服务"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+# --no-header 让测试日志不打印含本机路径的 rootdir 行
+addopts = "-q --no-header -p no:cacheprovider"
+testpaths = ["tests"]

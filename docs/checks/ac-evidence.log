@@ -1,0 +1,10 @@
+# AC 实测证据（每条 AC 一行；实测值来自 python scripts/ac_probe.py 与 python -m pytest）
+# 采集时间：2026-12-08；Python 3.11.9 / pytest 8.4.2 / SQLite 临时库 + PostgreSQL 16.16 对照
+
+AC1 六个边界 bps 判定正确 | 实测: 500->tier=rep chain=[] auto=true；501->supervisor chain=[u-sup-01]；1000->supervisor chain=[u-sup-01]；1001->site_manager chain=[u-sup-01,u-sm-01]；1500->site_manager chain=[u-sup-01,u-sm-01]；1501->422 code=QUOTE_DISCOUNT_EXCEEDS_MAX | 用例: tests/test_ac1_boundaries.py::test_boundary_bps_tier_and_chain[500..1500] + test_boundary_1501_is_rejected_with_stable_code + test_http_boundary_1501_returns_422_with_code | 证据: docs/checks/ac-probe.log 第 5-10 行, docs/checks/pytest.log (48 passed, 5 skipped)
+AC2 below_floor=true 且让利 3% 路由到会所负责人 | 实测: bps=300 below_floor=true -> tier=site_manager chain=[u-sup-01,u-sm-01] effective=site_manager；同参数 below_floor=false 时为 tier=rep chain=[] | 用例: tests/test_ac2_below_floor.py::test_below_floor_at_three_percent_routes_to_site_manager + test_same_three_percent_without_below_floor_stays_in_rep_tier + test_http_below_floor_three_percent | 证据: docs/checks/ac-probe.log 第 12 行, docs/checks/pytest.log
+AC3 主管为自己名下线索提交时跳过主管级直达会所负责人 | 实测: requester=u-sup-01 lead_owner=u-sup-01 bps=800 -> tier=supervisor effective_tier=site_manager chain=[u-sm-01], route_reasons 含「跳过该级」 | 用例: tests/test_ac3_supervisor_self_submit.py::test_supervisor_submitting_for_team_lead_skips_supervisor_level + test_supervisor_is_lead_owner_also_skips_supervisor_level + test_http_supervisor_self_submit | 证据: docs/checks/ac-probe.log 第 14 行, docs/checks/pytest.log
+AC4 rep_max_bps >= supervisor_max_bps 时 PUT 返回 422 | 实测: (1000,1000,1500)->HTTP 422 code=TIER_CONFIG_INVALID_BOUNDS；(1000,900,1500)->422；(600,500,1500)->422；(500,1500,1500)->422；(500,1500,1400)->422；合法 (600,1100,1600)->HTTP 200 source=table | 用例: tests/test_ac4_tier_config_api.py::test_put_rejects_broken_tier_order_with_422 五组参数 + test_put_422_keeps_previous_config_intact | 证据: docs/checks/ac-probe.log 第 16-19 行, docs/checks/pytest.log
+
+# 附：跨库一致性 —— PostgreSQL 16.16 上同一套用例（含 5 条 PG16 对照用例）全部通过，EXIT=0
+# 证据: docs/checks/pytest-pg16.log (53 个用例全部通过，EXIT=0)

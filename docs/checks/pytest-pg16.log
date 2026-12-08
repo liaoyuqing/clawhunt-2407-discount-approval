@@ -1,0 +1,16 @@
+# 命令: python scripts/pg16_run.py   (临时库 -> alembic upgrade head -> pytest -> drop)
+# 连接串来自 PG16_ADMIN_URL 环境变量，日志中不记录主机、库名与口令
+ 
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_sdt, create table sales_discount_tiers with tier bounds
+.....................................................                    [100%]
+admin target: (endpoint and credentials loaded from PG16_ADMIN_URL)
+server: PostgreSQL 16.16
+created database: ch2407_3318293e
+$ alembic upgrade head
+EXIT = 0
+$ pytest
+EXIT = 0
+dropped database: ch2407_3318293e
+
+EXIT=0
