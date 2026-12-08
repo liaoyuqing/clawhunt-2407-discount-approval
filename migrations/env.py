@@ -23,9 +23,11 @@ if config.config_file_name is not None:
 
 # 程序里显式 set_main_option 的连接串优先（测试各自指向临时库），
 # 其次才用 DATABASE_URL 环境变量（命令行与容器部署路径）。
-_url = config.get_main_option("sqlalchemy.url") or os.environ.get("DATABASE_URL", "")
-if not _url:
-    raise RuntimeError("未提供数据库连接串：请设置 DATABASE_URL 环境变量")
+_url = (
+    config.get_main_option("sqlalchemy.url")
+    or os.environ.get("DATABASE_URL")
+    or "sqlite:///./sales_discount.db"
+)
 # configparser 把 % 当插值符号，这里先转义（口令里常见 %23 一类编码）。
 config.set_main_option("sqlalchemy.url", _url.replace("%", "%%"))
 
