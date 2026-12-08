@@ -1,7 +1,8 @@
 """逐条打印四条 AC 的实测值，供 docs/checks/ac-evidence.log 引用。
 
 用法：python scripts/ac_probe.py
-输出只包含虚构演示身份（u-rep-01 等），不含任何真实客户信息。
+输出只包含虚构演示身份（u-rep-01 等），不含任何真实客户信息；
+全程只读写临时 SQLite 库，不访问网络、不依赖外部服务。
 """
 
 from __future__ import annotations
@@ -48,18 +49,33 @@ def main() -> int:
     print("== AC2 低于底价 3% ==")
     r = route(300, below_floor=True)
     print(f"AC2 bps=300 below_floor=True -> tier={r.tier} chain={[i.user_id for i in r.approver_chain]} reasons={list(r.route_reasons)}")
+    r = route(300, below_floor=False)
+    print(f"AC2 对照 bps=300 below_floor=False -> tier={r.tier} auto={r.auto_approved} chain={[i.user_id for i in r.approver_chain]}")
 
     print("== AC3 主管为自己名下线索提交 ==")
     r = route(800, requester="u-sup-01", lead="u-sup-01")
-    print(f"AC3 requester=u-sup-01 lead_owner=u-sup-01 -> tier={r.tier} chain={[i.user_id for i in r.approver_chain]} reasons={list(r.route_reasons)}")
+    print(f"AC3 requester=u-sup-01 lead_owner=u-sup-01 -> tier={r.tier} effective={r.effective_tier} chain={[i.user_id for i in r.approver_chain]} reasons={list(r.route_reasons)}")
 
-    print("== AC4 配置越界 PUT ==")
+    print("== 身份来自会话 token（不再信任身份头） ==")
     workdir = Path(tempfile.mkdtemp())
     url = "sqlite:///" + (workdir / "probe.db").as_posix()
     upgrade_database(url)
     app = create_app(iam=build_demo_iam(), database_url=url)
     with TestClient(app) as client:
-        headers = {"X-Actor-Id": "u-sm-01"}
+        anonymous = client.get("/api/sales/discount-tiers", params={"site_id": SITE_A})
+        print(f"AUTH 无 token -> HTTP {anonymous.status_code} code={anonymous.json().get('code', '-')}")
+        forged = client.get(
+            "/api/sales/discount-tiers",
+            params={"site_id": SITE_A},
+            headers={"X-Session-Token": "forged-token"},
+        )
+        print(f"AUTH 伪造 token -> HTTP {forged.status_code} code={forged.json().get('code', '-')}")
+
+        token = client.post("/api/session", json={"user_id": "u-sm-01"}).json()["token"]
+        headers = {"X-Session-Token": token}
+        print(f"AUTH 签发 token -> 长度 {len(token)} 字符（随机不透明串，不回显内容）")
+
+        print("== AC4 配置越界 PUT ==")
         for rep, sup, sm in ((1000, 1000, 1500), (1000, 900, 1500), (500, 1500, 1400)):
             response = client.put(
                 "/api/sales/discount-tiers",
@@ -73,10 +89,42 @@ def main() -> int:
             )
         ok = client.put(
             "/api/sales/discount-tiers",
-            json={"site_id": SITE_A, "rep_max_bps": 600, "supervisor_max_bps": 1100, "site_manager_max_bps": 1600},
+            json={
+                "site_id": SITE_A,
+                "rep_max_bps": 600,
+                "supervisor_max_bps": 1100,
+                "site_manager_max_bps": 1600,
+                "expected_version": 0,
+            },
             headers=headers,
         )
-        print(f"AC4 合法配置 600/1100/1600 -> HTTP {ok.status_code} body={json.dumps(ok.json(), ensure_ascii=False)}")
+        print(f"AC4 合法配置 600/1100/1600 -> HTTP {ok.status_code} version={ok.json().get('version')} source={ok.json().get('source')}")
+
+        print("== 并发版本保护 ==")
+        second = client.put(
+            "/api/sales/discount-tiers",
+            json={
+                "site_id": SITE_A,
+                "rep_max_bps": 650,
+                "supervisor_max_bps": 1150,
+                "site_manager_max_bps": 1650,
+                "expected_version": 1,
+            },
+            headers=headers,
+        )
+        print(f"CONC 600/1100/1600 基础上再改（expected_version=1）-> HTTP {second.status_code} version={second.json().get('version')}")
+        stale = client.put(
+            "/api/sales/discount-tiers",
+            json={
+                "site_id": SITE_A,
+                "rep_max_bps": 700,
+                "supervisor_max_bps": 1200,
+                "site_manager_max_bps": 1700,
+                "expected_version": 1,
+            },
+            headers=headers,
+        )
+        print(f"CONC 旧版本重放（expected_version=1）-> HTTP {stale.status_code} code={stale.json().get('code', '-')}")
 
     print("RESULT: OK")
     return 0

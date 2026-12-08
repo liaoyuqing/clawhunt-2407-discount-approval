@@ -28,6 +28,8 @@ class SalesDiscountTier(Base):
     rep_max_bps: Mapped[int] = mapped_column(Integer, nullable=False)
     supervisor_max_bps: Mapped[int] = mapped_column(Integer, nullable=False)
     site_manager_max_bps: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: 乐观锁版本：每次成功更新 +1，PUT 可用 expected_version 做并发保护。
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )

@@ -59,8 +59,11 @@ def client(application) -> Iterator[TestClient]:
         yield test_client
 
 
-def actor_headers(user_id: str) -> dict[str, str]:
-    return {"X-Actor-Id": user_id}
+def auth_headers(client: TestClient, user_id: str) -> dict[str, str]:
+    """用演示登录入口换取会话 token；接口只认这个 token，不再认身份头。"""
+    response = client.post("/api/session", json={"user_id": user_id})
+    assert response.status_code == 200, response.text
+    return {"X-Session-Token": response.json()["token"]}
 
 
 def put_tiers(
@@ -71,16 +74,20 @@ def put_tiers(
     rep: int = 500,
     supervisor: int = 1000,
     site_manager: int = 1500,
+    expected_version: int | None = None,
 ) -> Any:
+    body: dict[str, Any] = {
+        "site_id": site_id,
+        "rep_max_bps": rep,
+        "supervisor_max_bps": supervisor,
+        "site_manager_max_bps": site_manager,
+    }
+    if expected_version is not None:
+        body["expected_version"] = expected_version
     return client.put(
         "/api/sales/discount-tiers",
-        json={
-            "site_id": site_id,
-            "rep_max_bps": rep,
-            "supervisor_max_bps": supervisor,
-            "site_manager_max_bps": site_manager,
-        },
-        headers=actor_headers(actor_id),
+        json=body,
+        headers=auth_headers(client, actor_id),
     )
 
 
@@ -105,5 +112,5 @@ def post_route(
     return client.post(
         "/api/sales/approval-routes",
         json=body,
-        headers=actor_headers(actor_id),
+        headers=auth_headers(client, actor_id),
     )

@@ -9,14 +9,14 @@ import pytest
 
 from app.demo_iam import SITE_A, SITE_B
 
-from .conftest import actor_headers, post_route, put_tiers
+from .conftest import auth_headers, post_route, put_tiers
 
 
 def test_get_returns_defaults_before_any_write(client):
     response = client.get(
         "/api/sales/discount-tiers",
         params={"site_id": SITE_A},
-        headers=actor_headers("u-rep-01"),
+        headers=auth_headers(client, "u-rep-01"),
     )
     assert response.status_code == 200
     body = response.json()
@@ -51,7 +51,7 @@ def test_put_422_keeps_previous_config_intact(client):
     body = client.get(
         "/api/sales/discount-tiers",
         params={"site_id": SITE_A},
-        headers=actor_headers("u-sm-01"),
+        headers=auth_headers(client, "u-sm-01"),
     ).json()
     assert (body["rep_max_bps"], body["supervisor_max_bps"]) == (500, 1000)
     assert body["source"] == "table"
@@ -68,7 +68,7 @@ def test_put_by_site_manager_persists_and_is_readable(client):
     read_back = client.get(
         "/api/sales/discount-tiers",
         params={"site_id": SITE_A},
-        headers=actor_headers("u-rep-01"),
+        headers=auth_headers(client, "u-rep-01"),
     ).json()
     assert read_back["supervisor_max_bps"] == 1100
     assert read_back["site_manager_max_bps"] == 1600
@@ -80,7 +80,7 @@ def test_put_is_upsert_not_duplicate_row(client):
     body = client.get(
         "/api/sales/discount-tiers",
         params={"site_id": SITE_A},
-        headers=actor_headers("u-sm-01"),
+        headers=auth_headers(client, "u-sm-01"),
     ).json()
     assert body["rep_max_bps"] == 450
 
@@ -141,17 +141,17 @@ def test_put_field_range_violations_are_422(client, rep, supervisor, site_manage
     assert response.json()["code"] == "REQUEST_VALIDATION_ERROR"
 
 
-def test_missing_actor_header_is_401(client):
+def test_missing_session_token_is_401(client):
     response = client.get("/api/sales/discount-tiers", params={"site_id": SITE_A})
     assert response.status_code == 401
     assert response.json()["code"] == "ACTOR_REQUIRED"
 
 
-def test_unknown_actor_is_401(client):
+def test_unknown_session_token_is_401(client):
     response = client.get(
         "/api/sales/discount-tiers",
         params={"site_id": SITE_A},
-        headers=actor_headers("u-nobody"),
+        headers={"X-Session-Token": "forged-token-not-issued"},
     )
     assert response.status_code == 401
     assert response.json()["code"] == "ACTOR_UNKNOWN"

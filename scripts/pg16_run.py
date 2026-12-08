@@ -81,11 +81,24 @@ def main() -> int:
     try:
         steps = [
             ("alembic upgrade head", ["-m", "alembic", "-c", str(PROJECT_ROOT / "alembic.ini"), "upgrade", "head"]),
-            ("pytest", ["-m", "pytest", "-q", "--no-header", "-p", "no:cacheprovider", "tests"]),
+            # 不在命令行再传 -q：pyproject 的 addopts 已含 -q，叠加会变成 -qq 而吞掉汇总行。
+            ("pytest", ["-m", "pytest", "--no-header", "-p", "no:cacheprovider", "tests"]),
         ]
         for label, args in steps:
             print(f"$ {label}")
-            completed = subprocess.run([sys.executable, *args], cwd=PROJECT_ROOT, env=env)
+            # 捕获后原样回显：保证 alembic 与 pytest 的输出按顺序落进日志，
+            # 不因父子进程缓冲顺序错乱而丢掉 pytest 的 "N passed" 汇总行。
+            completed = subprocess.run(
+                [sys.executable, *args],
+                cwd=PROJECT_ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            sys.stdout.write(completed.stdout)
+            sys.stderr.write(completed.stderr)
             print(f"EXIT = {completed.returncode}")
             if completed.returncode != 0:
                 exit_code = completed.returncode

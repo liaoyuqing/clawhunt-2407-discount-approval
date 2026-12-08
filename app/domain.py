@@ -145,40 +145,50 @@ def _check_concession(concession_bps: int) -> int:
 
 
 def _classify(concession_bps: int, below_floor: bool, tiers: TierConfig) -> tuple[str, list[str]]:
-    """判定 tier 并生成中文判定说明；超过 site_manager 上限时由 tier_of 抛错。"""
-    tier = tiers.tier_of(concession_bps)
+    """判定 tier 并生成中文判定说明。
+
+    判定顺序与需求原文对齐：
+      1) 硬门禁：让利 > site_manager_max_bps 时 tier_of 抛 DiscountExceedsMax，先于档位与底价判定；
+      2) below_floor=true → 一律会所负责人（原文「≤ site_manager_max_bps 或 below_floor=true」）；
+      3) 未低于底价时才按 bps 落档，顾问权限内（bps ≤ rep_max_bps）自动通过。
+    """
+    # 1) 硬门禁在前：超过会所负责人上限的报价不允许提交，不产生审批链。
+    tiers.tier_of(concession_bps)
     pct = bps_to_percent(concession_bps)
+    rep_max = tiers.rep_max_bps
+    supervisor_max = tiers.supervisor_max_bps
+    site_manager_max = tiers.site_manager_max_bps
     reasons: list[str] = []
 
+    # 2) below_floor 优先于档位判定：低于底价一律上升到会所负责人，
+    #    即使让利仍在顾问权限内（AC2 的 300 bps 用例即验证这条路径）。
     if below_floor:
-        # 低于底价时一律上升到会所负责人，与 bps 落在哪一档无关。
-        if tier == ROLE_REP:
+        if concession_bps <= rep_max:
             reasons.append(
-                f"让利 {pct}，未超出顾问权限 {bps_to_percent(tiers.rep_max_bps)}，但报价低于底价"
+                f"让利 {pct}，未超出顾问权限 {bps_to_percent(rep_max)}，但报价低于底价"
             )
-        elif tier == ROLE_SUPERVISOR:
-            reasons.append(f"让利 {pct}，超出顾问权限 {bps_to_percent(tiers.rep_max_bps)}")
-            reasons.append(f"未超出主管权限 {bps_to_percent(tiers.supervisor_max_bps)}")
+        elif concession_bps <= supervisor_max:
+            reasons.append(f"让利 {pct}，超出顾问权限 {bps_to_percent(rep_max)}")
+            reasons.append(f"未超出主管权限 {bps_to_percent(supervisor_max)}")
         else:
-            reasons.append(f"让利 {pct}，超出主管权限 {bps_to_percent(tiers.supervisor_max_bps)}")
-            reasons.append(f"未超出会所负责人权限 {bps_to_percent(tiers.site_manager_max_bps)}")
+            reasons.append(f"让利 {pct}，超出主管权限 {bps_to_percent(supervisor_max)}")
+            reasons.append(f"未超出会所负责人权限 {bps_to_percent(site_manager_max)}")
         reasons.append("报价低于底价（below_floor=true），须会所负责人审批")
         return ROLE_SITE_MANAGER, reasons
 
-    if tier == ROLE_REP:
-        reasons.append(f"让利 {pct}，未超出顾问权限 {bps_to_percent(tiers.rep_max_bps)}")
+    # 3) 只有「让利 ≤ 顾问上限 且 未低于底价」才自动通过。
+    if concession_bps <= rep_max:
+        reasons.append(f"让利 {pct}，未超出顾问权限 {bps_to_percent(rep_max)}")
         reasons.append("未低于底价")
         reasons.append("顾问权限内，自动通过并记录")
-        return tier, reasons
-
-    if tier == ROLE_SUPERVISOR:
-        reasons.append(f"让利 {pct}，超出顾问权限 {bps_to_percent(tiers.rep_max_bps)}")
-        reasons.append(f"未超出主管权限 {bps_to_percent(tiers.supervisor_max_bps)}")
-    else:
-        reasons.append(f"让利 {pct}，超出主管权限 {bps_to_percent(tiers.supervisor_max_bps)}")
-        reasons.append(f"未超出会所负责人权限 {bps_to_percent(tiers.site_manager_max_bps)}")
-
-    return tier, reasons
+        return ROLE_REP, reasons
+    if concession_bps <= supervisor_max:
+        reasons.append(f"让利 {pct}，超出顾问权限 {bps_to_percent(rep_max)}")
+        reasons.append(f"未超出主管权限 {bps_to_percent(supervisor_max)}")
+        return ROLE_SUPERVISOR, reasons
+    reasons.append(f"让利 {pct}，超出主管权限 {bps_to_percent(supervisor_max)}")
+    reasons.append(f"未超出会所负责人权限 {bps_to_percent(site_manager_max)}")
+    return ROLE_SITE_MANAGER, reasons
 
 
 def _level_approver(level: str, lead_owner_id: str, site_id: str, iam: IamPort):

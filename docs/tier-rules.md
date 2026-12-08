@@ -12,9 +12,20 @@
 
 1% 等于 100 个基点（bp），因此 500 bps 就是 5.00% 让利。配置不变式：`0 <= rep_max_bps < supervisor_max_bps < site_manager_max_bps <= 5000`，由三层同时兜底——请求校验（Pydantic）、业务校验（`TierConfig.validate`）、数据库 CHECK 约束。
 
-未配置过的会所读取时返回默认值（响应中 `source: "default"`），首次写入后落地为一行（`source: "table"`），同一 (org_id, site_id) 只会有一行有效记录。
+未配置过的会所读取时返回默认值（响应中 `source: "default"`、`version: 0`），首次写入后落地为一行（`source: "table"`、`version: 1`），同一 (org_id, site_id) 只会有一行有效记录。
 
-## 2. 判定顺序
+写入走乐观锁：`PUT` 可带 `expected_version`（新建行传 `0`），与库中 `version` 不一致时返回 409 `TIER_CONFIG_STALE`，匹配则写入并让 `version + 1`。这样两个会所负责人同时改同一份配置时，后到的请求不会静默覆盖先到的结果。
+
+## 2. 身份与会话
+
+接口不信任任何客户端自报身份头。身份唯一来源是服务端签发的会话 token：
+
+1. `POST /api/session`（演示登录，生产接统一登录 / S2-IAM）用 `user_id` 换取 `secrets.token_urlsafe(24)` 生成的随机 token，存服务端内存表；
+2. 后续请求用 `X-Session-Token` 携带 token，服务端反查得到 `user_id`；
+3. 缺失 token → 401 `ACTOR_REQUIRED`；未知/伪造 token → 401 `ACTOR_UNKNOWN`；
+4. `X-Actor-Id` 只作对照：与 token 身份不一致时 403 `ACTOR_MISMATCH`，因此拿着顾问 token 无法冒充会所负责人。
+
+## 3. 判定顺序
 
 判定按固定顺序执行，前一步命中即不再看后面的分支：
 
@@ -35,14 +46,14 @@
 
 即每一档的上限值本身留在本档，超出 1 个基点才进入上一档。
 
-## 3. 审批人从哪里来
+## 4. 审批人从哪里来
 
 - **招商主管**：线索负责人（`lead_owner_id`）的直属主管，由身份模块 `direct_supervisor_of` 给出。
 - **会所负责人**：该会所（`site_id`）的负责人，由身份模块 `site_manager_of` 给出。
 
 审批链上每个人都带 `user_id`、`role`、`role_label`（中文角色名）与 `display_name`；`role` 取身份模块里的真实角色，因此当某人的真实角色高于所在层级时（例如线索负责人本人就是主管，其直属主管是会所负责人），链上体现的是真实角色而不是空洞的层级名。
 
-## 4. 跳过、上升与代理
+## 5. 跳过、上升与代理
 
 | 情形 | 处理 | `route_reasons` 示例 |
 | --- | --- | --- |
@@ -56,19 +67,20 @@
 
 若整条链最终为空（例如会所负责人缺位且主管本人就是提交人），抛出 `NoApproverAvailable`，HTTP 返回 422，不允许静默放行。
 
-## 5. 两个返回字段的区别
+## 6. 两个返回字段的区别
 
 - `tier`：**让利档位**，只由 bps 与 `below_floor` 决定，回答「这笔让利按规则属于哪一档」。
 - `effective_tier`：**实际最高审批层级**，跳过与请假上升之后链上最后一位的角色。
 
 两者在没有跳过时相同。二者的差异正是 AC3 要验证的行为：主管为自己名下线索提交、让利 8% 时，`tier` 仍是 `supervisor`（让利本身落在主管档），但 `effective_tier` 是 `site_manager`，链上只有会所负责人一人。
 
-## 6. 错误码
+## 7. 错误码
 
 | HTTP | code | 触发条件 |
 | --- | --- | --- |
-| 401 | `ACTOR_MISSING` / `ACTOR_UNKNOWN` | 缺 `X-Actor-Id`；或该身份在身份模块中不存在 |
-| 403 | `FORBIDDEN` / `ACTOR_MISMATCH` | 非会所负责人改配置；`requester_id` 与 `X-Actor-Id` 不一致 |
+| 401 | `ACTOR_REQUIRED` / `ACTOR_UNKNOWN` | 缺 `X-Session-Token`；或 token 伪造/失效、对应身份不存在 |
+| 403 | `FORBIDDEN_ROLE` / `ACTOR_MISMATCH` | 非会所负责人改配置；`X-Actor-Id` 或 `requester_id` 与已认证会话身份不一致 |
+| 409 | `TIER_CONFIG_STALE` | PUT 的 `expected_version` 与库中 `version` 不一致（并发写入） |
 | 404 | `NOT_FOUND` | 目标对象不存在 |
 | 422 | `TIER_CONFIG_INVALID_BOUNDS` | 三档上限不满足严格递增或超出 0-5000 |
 | 422 | `REQUEST_VALIDATION_ERROR` | 字段类型或单字段范围不合法 |
@@ -76,7 +88,7 @@
 | 422 | `NO_APPROVER_AVAILABLE` | 跳过与上升后审批链为空 |
 | 422 | `QUOTE_CONCESSION_INVALID` | 让利 bps 不是 0-10000 的整数 |
 
-## 7. 一个完整示例
+## 8. 一个完整示例
 
 顾问甲（`u-rep-01`）为会所 `site-hz-01` 的线索报出 8.00% 让利，未低于底价：
 

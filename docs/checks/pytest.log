@@ -1,7 +1,4 @@
-# 命令: python -m pytest   (仓库根目录)
-# 环境: Python 3.11.9 / pytest 8.4.2 / SQLite（每个用例在临时库上跑 alembic upgrade head）
-
-................................................sssss                    [100%]
-48 passed, 5 skipped in 1.56s
-
+﻿# 命令: python -m pytest（临时 SQLite 库，迁移由 fixture 执行；不访问网络）
+..................................................sssss....              [100%]
+54 passed, 5 skipped in 3.00s
 EXIT=0

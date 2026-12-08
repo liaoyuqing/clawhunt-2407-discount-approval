@@ -27,6 +27,13 @@ pytestmark = pytest.mark.skipif(
 ORG_ID = "org-demo-001"
 
 
+def auth_headers(client: TestClient, user_id: str) -> dict[str, str]:
+    """换取会话 token（演示登录入口）。"""
+    response = client.post("/api/session", json={"user_id": user_id})
+    assert response.status_code == 200, response.text
+    return {"X-Session-Token": response.json()["token"]}
+
+
 @pytest.fixture()
 def pg_engine():
     engine = create_engine(PG_URL, pool_pre_ping=True)
@@ -63,7 +70,7 @@ def test_boundaries_on_postgres(pg_client):
         response = pg_client.post(
             "/api/sales/approval-routes",
             json={"site_id": SITE_A, "lead_owner_id": "u-rep-01", "concession_bps": bps},
-            headers={"X-Actor-Id": "u-rep-01"},
+            headers=auth_headers(pg_client, "u-rep-01"),
         )
         assert response.status_code == 200, response.text
         body = response.json()
@@ -75,7 +82,7 @@ def test_1501_rejected_on_postgres(pg_client):
     response = pg_client.post(
         "/api/sales/approval-routes",
         json={"site_id": SITE_A, "lead_owner_id": "u-rep-01", "concession_bps": 1501},
-        headers={"X-Actor-Id": "u-rep-01"},
+        headers=auth_headers(pg_client, "u-rep-01"),
     )
     assert response.status_code == 422
     assert response.json()["code"] == "QUOTE_DISCOUNT_EXCEEDS_MAX"
@@ -90,7 +97,7 @@ def test_config_422_on_postgres(pg_client):
             "supervisor_max_bps": 1000,
             "site_manager_max_bps": 1500,
         },
-        headers={"X-Actor-Id": "u-sm-01"},
+        headers=auth_headers(pg_client, "u-sm-01"),
     )
     assert response.status_code == 422
     assert response.json()["code"] == "TIER_CONFIG_INVALID_BOUNDS"
@@ -103,8 +110,8 @@ def test_check_constraint_enforced_on_postgres(pg_client, pg_engine):
                 text(
                     "insert into sales_discount_tiers "
                     "(id, org_id, site_id, rep_max_bps, supervisor_max_bps, site_manager_max_bps, "
-                    "created_at, created_by, updated_at, updated_by) "
-                    "values (gen_random_uuid(), :org, :site, 1000, 1000, 1500, now(), 'u-sm-01', now(), 'u-sm-01')"
+                    "version, created_at, created_by, updated_at, updated_by) "
+                    "values (gen_random_uuid(), :org, :site, 1000, 1000, 1500, 1, now(), 'u-sm-01', now(), 'u-sm-01')"
                 ),
                 {"org": ORG_ID, "site": "site-hz-01"},
             )

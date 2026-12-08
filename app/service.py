@@ -23,10 +23,10 @@ from .schemas import ApproverOut, RouteOut, TierConfigOut, TierSnapshot
 
 
 def require_actor(iam: IamPort, actor_id: str) -> IamUser:
-    """按 X-Actor-Id 取身份；不存在即 401。"""
+    """按已认证会话里的 user_id 取身份；不存在即 401。"""
     user = iam.get_user(actor_id)
     if user is None:
-        raise ActorUnknown(f"X-Actor-Id {actor_id} 在身份模块中不存在")
+        raise ActorUnknown(f"会话身份 {actor_id} 在身份模块中不存在")
     return user
 
 
@@ -56,6 +56,7 @@ def config_view(site_id: str, org_id: str, eff: EffectiveTiers) -> TierConfigOut
         supervisor_max_bps=eff.tiers.supervisor_max_bps,
         site_manager_max_bps=eff.tiers.site_manager_max_bps,
         source=eff.source,  # type: ignore[arg-type]
+        version=row.version if row is not None else 0,
         updated_at=row.updated_at.isoformat() if row is not None and row.updated_at else None,
         updated_by=row.updated_by if row is not None else None,
     )
@@ -73,6 +74,8 @@ def update_config(
     site_id: str,
     values: dict[str, int],
     actor_id: str,
+    *,
+    expected_version: int | None = None,
 ) -> TierConfigOut:
     """仅该 site 的会所负责人可改；先过角色与数据范围，再校验三档大小关系。"""
     actor = require_actor(iam, actor_id)
@@ -92,6 +95,7 @@ def update_config(
         site_id=site_id,
         values=values,
         actor_id=actor_id,
+        expected_version=expected_version,
     )
     return config_view(site_id, org_id, EffectiveTiers(tiers, "table", row))
 

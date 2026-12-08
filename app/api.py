@@ -1,6 +1,7 @@
-"""HTTP 层：档位配置读写接口与审批路由判定接口。
+"""HTTP 层：会话签发、档位配置读写与审批路由判定。
 
-认证以 X-Actor-Id 请求头承载身份（生产由网关校验 token 后注入该头）。
+身份来源是服务端签发的会话 token（X-Session-Token），不再是客户端自报的身份头；
+X-Actor-Id 仅用于「声称身份与会话身份不一致 -> 403」的对照。
 """
 
 from collections.abc import Iterator
@@ -15,10 +16,11 @@ from sqlalchemy.orm import Session
 from .config import Settings
 from .db import configure_engine, get_session_factory
 from .demo_iam import build_demo_iam
-from .errors import ActorMissing, DomainError, Forbidden
+from .errors import ActorUnknown, DomainError, Forbidden
 from .iam import IamPort
-from .schemas import RouteOut, RouteRequest, TierConfigIn, TierConfigOut
-from .service import get_config, require_actor, resolve_route, update_config
+from .schemas import RouteOut, RouteRequest, SessionIn, SessionOut, TierConfigIn, TierConfigOut
+from .service import get_config, resolve_route, update_config
+from .session import SessionStore
 
 
 def create_app(
@@ -35,12 +37,13 @@ def create_app(
     app = FastAPI(
         title="会员空间平台 · 折扣三档权限判定与审批路由",
         version="1.0.0",
-        description="让利档位判定、审批链路由与档位配置读写（虚构演示数据）。",
+        description="让利档位判定、审批链路由、档位配置读写与会话签发（虚构演示数据）。",
     )
     app.state.iam = identity
     app.state.org_id = org_id or settings.org_id
     app.state.engine = engine
     app.state.session_factory = get_session_factory()
+    app.state.sessions = SessionStore()
 
     async def handle_domain_error(request: Request, exc: Exception) -> JSONResponse:
         assert isinstance(exc, DomainError)
@@ -69,11 +72,25 @@ def create_app(
             yield session
 
     def actor_dep(
+        x_session_token: Annotated[str | None, Header(alias="X-Session-Token")] = None,
         x_actor_id: Annotated[str | None, Header(alias="X-Actor-Id")] = None,
     ) -> str:
-        if not x_actor_id:
-            raise ActorMissing("缺少 X-Actor-Id 请求头")
-        return x_actor_id
+        """把 token 换成 user_id；token 由服务端签发，客户端无法伪造他人身份。"""
+        user_id = app.state.sessions.resolve(x_session_token)
+        if x_actor_id is not None and x_actor_id != user_id:
+            raise Forbidden(
+                "X-Actor-Id 与已认证会话身份不一致，不能以他人身份操作",
+                code="ACTOR_MISMATCH",
+            )
+        return user_id
+
+    @app.post("/api/session", response_model=SessionOut)
+    def create_session(payload: SessionIn) -> SessionOut:
+        """演示用登录入口：校验用户存在后签发随机不透明 token。"""
+        if identity.get_user(payload.user_id) is None:
+            raise ActorUnknown(f"用户 {payload.user_id} 在身份模块中不存在")
+        token = app.state.sessions.issue(payload.user_id)
+        return SessionOut(user_id=payload.user_id, token=token)
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
@@ -98,7 +115,15 @@ def create_app(
             "supervisor_max_bps": payload.supervisor_max_bps,
             "site_manager_max_bps": payload.site_manager_max_bps,
         }
-        return update_config(session, identity, app.state.org_id, payload.site_id, values, actor_id)
+        return update_config(
+            session,
+            identity,
+            app.state.org_id,
+            payload.site_id,
+            values,
+            actor_id,
+            expected_version=payload.expected_version,
+        )
 
     @app.post("/api/sales/approval-routes", response_model=RouteOut)
     def create_approval_route(
@@ -106,10 +131,9 @@ def create_app(
         actor_id: Annotated[str, Depends(actor_dep)],
         session: Annotated[Session, Depends(session_dep)],
     ) -> RouteOut:
-        require_actor(identity, actor_id)
         requester_id = payload.requester_id or actor_id
         if requester_id != actor_id:
-            raise Forbidden("X-Actor-Id 与 requester_id 不一致，不能以他人身份提交", code="ACTOR_MISMATCH")
+            raise Forbidden("请求体 requester_id 与会话身份不一致，不能以他人身份提交", code="ACTOR_MISMATCH")
         return resolve_route(
             session,
             identity,

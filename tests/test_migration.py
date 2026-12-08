@@ -18,6 +18,7 @@ EXPECTED_COLUMNS = {
     "rep_max_bps",
     "supervisor_max_bps",
     "site_manager_max_bps",
+    "version",
     "created_at",
     "created_by",
     "updated_at",

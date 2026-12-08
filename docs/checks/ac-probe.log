@@ -1,6 +1,8 @@
-# 命令: python scripts/ac_probe.py   (逐条打印四条 AC 的实测值)
-# 身份与档位配置均为虚构演示数据
-
+﻿# 命令: python scripts/ac_probe.py（逐条打印四条 AC 的实测值；离线，仅临时 SQLite）
+INFO  [alembic.runtime.migration] Context impl SQLiteImpl.
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_sdt, create table sales_discount_tiers with tier bounds
+INFO  [alembic.runtime.migration] Running upgrade 0001_sdt -> 0002_sdt_version, add version column for optimistic locking
 == AC1 六个边界 bps ==
 AC1 bps= 500 -> tier=rep          effective=rep          chain=[] reasons=['让利 5.00%，未超出顾问权限 5.00%', '未低于底价', '顾问权限内，自动通过并记录']
 AC1 bps= 501 -> tier=supervisor   effective=supervisor   chain=['u-sup-01'] reasons=['让利 5.01%，超出顾问权限 5.00%', '未超出主管权限 10.00%', '第1级审批人：招商主管（主管甲）']
@@ -10,13 +12,20 @@ AC1 bps=1500 -> tier=site_manager effective=site_manager chain=['u-sup-01', 'u-s
 AC1 bps=1501 -> DiscountExceedsMax code=QUOTE_DISCOUNT_EXCEEDS_MAX
 == AC2 低于底价 3% ==
 AC2 bps=300 below_floor=True -> tier=site_manager chain=['u-sup-01', 'u-sm-01'] reasons=['让利 3.00%，未超出顾问权限 5.00%，但报价低于底价', '报价低于底价（below_floor=true），须会所负责人审批', '第1级审批人：招商主管（主管甲）', '第2级审批人：会所负责人（会所负责人甲）']
+AC2 对照 bps=300 below_floor=False -> tier=rep auto=True chain=[]
 == AC3 主管为自己名下线索提交 ==
-AC3 requester=u-sup-01 lead_owner=u-sup-01 -> tier=supervisor chain=['u-sm-01'] reasons=['让利 8.00%，超出顾问权限 5.00%', '未超出主管权限 10.00%', '第1级审批人：会所负责人（会所负责人甲）']
+AC3 requester=u-sup-01 lead_owner=u-sup-01 -> tier=supervisor effective=site_manager chain=['u-sm-01'] reasons=['让利 8.00%，超出顾问权限 5.00%', '未超出主管权限 10.00%', '第1级审批人：会所负责人（会所负责人甲）']
+== 身份来自会话 token（不再信任身份头） ==
+AUTH 无 token -> HTTP 401 code=ACTOR_REQUIRED
+AUTH 伪造 token -> HTTP 401 code=ACTOR_UNKNOWN
+AUTH 签发 token -> 长度 32 字符（随机不透明串，不回显内容）
 == AC4 配置越界 PUT ==
 AC4 rep=1000 supervisor=1000 site_manager=1500 -> HTTP 422 code=TIER_CONFIG_INVALID_BOUNDS
 AC4 rep=1000 supervisor=900 site_manager=1500 -> HTTP 422 code=TIER_CONFIG_INVALID_BOUNDS
 AC4 rep=500 supervisor=1500 site_manager=1400 -> HTTP 422 code=TIER_CONFIG_INVALID_BOUNDS
-AC4 合法配置 600/1100/1600 -> HTTP 200 body={"site_id": "site-hz-01", "org_id": "org-demo-001", "rep_max_bps": 600, "supervisor_max_bps": 1100, "site_manager_max_bps": 1600, "source": "table", "updated_at": "2026-12-08T13:47:37.787100", "updated_by": "u-sm-01", "limits": {"max_bps": 5000}}
+AC4 合法配置 600/1100/1600 -> HTTP 200 version=1 source=table
+== 并发版本保护 ==
+CONC 600/1100/1600 基础上再改（expected_version=1）-> HTTP 200 version=2
+CONC 旧版本重放（expected_version=1）-> HTTP 409 code=TIER_CONFIG_STALE
 RESULT: OK
-
 EXIT=0

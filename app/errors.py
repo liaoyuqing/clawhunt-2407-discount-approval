@@ -48,14 +48,21 @@ class Forbidden(DomainError):
 
 
 class ActorMissing(DomainError):
-    """请求未携带 X-Actor-Id。"""
+    """请求未携带会话 token（X-Session-Token）。"""
 
     default_code = "ACTOR_REQUIRED"
     default_status = 401
 
 
 class ActorUnknown(DomainError):
-    """X-Actor-Id 在身份模块中不存在。"""
+    """会话 token 未知/失效，或 token 对应的用户在身份模块中不存在。"""
 
     default_code = "ACTOR_UNKNOWN"
     default_status = 401
+
+
+class TierConfigStale(DomainError):
+    """配置并发写入：expected_version 与库中版本不一致。"""
+
+    default_code = "TIER_CONFIG_STALE"
+    default_status = 409

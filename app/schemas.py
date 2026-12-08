@@ -15,6 +15,22 @@ class TierLimits(BaseModel):
     max_bps: int = MAX_BPS_LIMIT
 
 
+class SessionIn(BaseModel):
+    """POST /api/session 请求体：仅演示用的登录入口。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = Field(min_length=1, max_length=64)
+
+
+class SessionOut(BaseModel):
+    """会话签发结果：token 为不透明随机串，token_type 固定为 opaque。"""
+
+    user_id: str
+    token: str
+    token_type: Literal["opaque"] = "opaque"
+
+
 class TierConfigIn(BaseModel):
     """PUT 请求体：单字段范围在这里先挡一次，交叉大小关系由领域层判定。"""
 
@@ -24,6 +40,11 @@ class TierConfigIn(BaseModel):
     rep_max_bps: int = Field(ge=0, le=MAX_BPS_LIMIT)
     supervisor_max_bps: int = Field(ge=0, le=MAX_BPS_LIMIT)
     site_manager_max_bps: int = Field(ge=0, le=MAX_BPS_LIMIT)
+    expected_version: int | None = Field(
+        default=None,
+        ge=0,
+        description="乐观锁版本：与库中 version 不一致时返回 409 TIER_CONFIG_STALE；新建行传 0",
+    )
 
 
 class TierConfigOut(BaseModel):
@@ -35,6 +56,7 @@ class TierConfigOut(BaseModel):
     supervisor_max_bps: int
     site_manager_max_bps: int
     source: Literal["default", "table"]
+    version: int = 0
     updated_at: str | None = None
     updated_by: str | None = None
     limits: TierLimits = Field(default_factory=TierLimits)
